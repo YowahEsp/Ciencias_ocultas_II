@@ -894,13 +894,25 @@ function imagenSegura(u) {
     .replace(/(blogger\.googleusercontent\.com|bp\.blogspot\.com)(.*)\/s\d+(?:-[^/]*)?\//, '$1$2/s640/'); // miniatura de Blogger → tamaño útil
 }
 
+// Quita lo que algunos medios cuelan en el resumen. Se hace ANTES de puntuar.
+function limpiaResumen(t, titulo) {
+  t = t.replace(/(?:^|\s)[.#@][\w-][^{}]*\{[^{}]*\}/g, ' ').trim();            // hojas de estilo en crudo
+  if (titulo && t.startsWith(titulo)) t = t.slice(titulo.length).trim();       // titular repetido
+  return t
+    .replace(/⬡?\s*Expediente de Investigación Confidencial.*?Laboratorio Central\s*/i, '')
+    .replace(/\s*(?:The post|La entrada) .{0,200}?(?:appeared first on|se publicó primero en|aparece primero en).*$/i, '')
+    .replace(/\s*(?:\[…\]|\[\.\.\.\]|Continue reading .*|Leer más.*)$/i, '')
+    .trim();
+}
+
 function articulo(o) {
   const fecha = Date.parse(o.fecha);
+  const titulo = aTexto(o.titulo);
   return {
-    title: aTexto(o.titulo),
+    title: titulo,
     url: urlSegura(o.url),
     publishedAt: Number.isNaN(fecha) ? 0 : Math.min(fecha, Date.now()),
-    description: recorta(aTexto(o.resumen).replace(/\s*(?:The post|La entrada) .{0,200}?(?:appeared first on|se publicó primero en|aparece primero en).*$/i, '').replace(/\s*(?:\[…\]|\[\.\.\.\]|Continue reading .*|Leer más.*)$/i, ''), 280),
+    description: recorta(limpiaResumen(aTexto(o.resumen), titulo), 280),
     urlToImage: imagenSegura(o.imagen),
     source: { name: aTexto(o.medio) || 'Desconocido' },
     sourceType: o.tipo,
