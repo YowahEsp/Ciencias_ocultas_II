@@ -8,10 +8,11 @@
 <meta property="og:title" content="Ciencias Ocultas — Ocultismo & Paranormal">
 <meta property="og:description" content="Explora los misterios del ocultismo, brujería, exorcismo y fenómenos paranormales desde fuentes RSS y APIs en tiempo real.">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://yowahesp.github.io/ocult_science/">
+<meta property="og:url" content="https://yowahesp.github.io/Ciencias_ocultas_II/">
 <meta property="og:image" content="https://images.unsplash.com/photo-1509023464722-18d996393ca8?w=1200&h=630&fit=crop">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#8b0000">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%2306030a'/%3E%3Cpath d='M64 20a34 34 0 1 0 0 60 28 28 0 1 1 0-60Z' fill='%23c9a84c'/%3E%3C/svg%3E">
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -333,6 +334,21 @@ body::after {
   border-color: var(--blood);
   color: #ff8888;
 }
+
+/* ============================================================
+   ESTADO DE LAS FUENTES
+   ============================================================ */
+.estado-fuentes {
+  max-width: 1300px;
+  margin: 0 auto 18px;
+  padding: 0 16px;
+  font-size: .8rem;
+  color: #a89a88;
+}
+.estado-fuentes summary { cursor: pointer; width: fit-content; }
+.estado-fuentes.con-fallos summary { color: var(--gold2); }
+.estado-fuentes ul { list-style: none; margin-top: 8px; display: grid; gap: 4px; }
+.estado-fuentes .falla { color: #ff9999; }
 
 /* ============================================================
    NEWS GRID
@@ -676,6 +692,9 @@ body::after {
   <span class="chips-label">Fuente:</span>
 </div>
 
+<!-- ======================== ESTADO DE LAS FUENTES ======================== -->
+<details class="estado-fuentes" id="estado-fuentes" hidden></details>
+
 <!-- ======================== MAIN ======================== -->
 <main id="main">
 
@@ -718,540 +737,528 @@ body::after {
 <script>
 'use strict';
 
-/* ── API KEYS ─────────────────────────────────────────── */
-const API = {
-  NEWSDATA:   'pub_6b66eb748f3b402fb0444a5a1e7f342a',
-  THENEWS:    'WoleUZzFljC8VUfbMieN3CckhyVQkjq5pUmjPvkm',
-  CURRENTS:   'u_sEzOt9_SvMBgHcpGQMxTtWiUOk6em5XwBJ0Y0s_FiJOiuD',
-  MEDIASTACK: 'f8937b79760dc862781b4969cdff9d06'
+/* ============================================================
+   CONFIGURACIÓN
+   Todas las peticiones pasan por el Worker propio de Cloudflare:
+   guarda las claves de las API y solo admite dominios autorizados.
+   Aquí no debe haber NUNCA una clave.
+   ============================================================ */
+const PROXY     = 'https://noticias-proxy.esperance.workers.dev';
+const PER_PAGE  = 9;
+const DAY       = 864e5;
+const CACHE_TTL = 30 * 60 * 1000;   // no se vuelve a pedir una fuente antes de 30 min
+const STALE_MAX = 7 * DAY;          // si una fuente cae, se usan sus últimas noticias (máx. 7 días)
+const TIMEOUT   = 12000;
+const CACHE_PRE = 'ocult_v3_';
+
+/* ── FUENTES (verificadas el 22-12-2026) ──────────────────────
+   min     puntuación temática mínima (ver puntuar)
+   secciones  categorías del propio medio que se aceptan sin puntuar
+   dias    antigüedad máxima
+   idioma  true = el medio mezcla idiomas: se comprueba artículo a artículo */
+const co = t => `https://codigooculto.com/?s=${encodeURIComponent(t)}&feed=rss2`;
+const RINCON = ['https://www.rinconparanormaloficial.com/feeds/posts/default?alt=rss'];
+
+const FUENTES = {
+  es: [
+    { id: 'misterio', nombre: 'Espacio Misterio', min: 3, dias: 240,
+      secciones: /creencias|enigmas|paranormal|ocultis|esoter/i,
+      urls: ['https://www.espaciomisterio.com/uploads/feeds/feed_espacio-misterio_es.xml'] },
+    { id: 'codigo', nombre: 'Código Oculto', min: 3, dias: 240,
+      urls: ['https://codigooculto.com/feed/', co('brujería'), co('magia'), co('esoterismo'), co('sobrenatural')] },
+    { id: 'rincon', nombre: 'El Rincón Paranormal', min: 2, dias: 240, idioma: true, urls: RINCON },
+    { id: 'gnews', nombre: 'GNews', api: 'gnews', dias: 45,
+      q: 'brujería OR ocultismo OR paranormal OR esoterismo OR exorcismo OR poltergeist' },
+    { id: 'newsapi', nombre: 'NewsAPI', api: 'newsapi', dias: 45,
+      q: '(brujería OR ocultismo OR paranormal OR esoterismo OR exorcismo OR aquelarre OR parapsicología) NOT (Marvel OR anime OR videojuego OR PlayStation OR Xbox OR Netflix OR Movistar)' }
+  ],
+  en: [
+    { id: 'wildhunt', nombre: 'The Wild Hunt', min: 0, dias: 240,
+      urls: ['https://wildhunt.org/feed', 'https://wildhunt.org/feed?paged=2'] },
+    { id: 'occultworld', nombre: 'Occult World', min: 0, dias: 240, urls: ['https://occult-world.com/feed/'] },
+    { id: 'grail', nombre: 'The Daily Grail', min: 2, dias: 60, urls: ['https://www.dailygrail.com/feed/'] },
+    { id: 'higgypop', nombre: 'Higgypop', min: 4, dias: 240, urls: ['https://higgypop.com/feed.xml'] },
+    { id: 'pdr', nombre: 'The Public Domain Review', min: 4, dias: 240, urls: ['https://publicdomainreview.org/rss.xml'] },
+    { id: 'llewellyn', nombre: 'Llewellyn', min: 2, dias: 240, urls: ['https://www.llewellyn.com/blog/feed/'] },
+    { id: 'atlas', nombre: 'Atlas Obscura', min: 4, dias: 90, urls: ['https://www.atlasobscura.com/feeds/latest'] },
+    { id: 'rincon', nombre: 'El Rincón Paranormal', min: 2, dias: 240, idioma: true, urls: RINCON },
+    { id: 'gnews', nombre: 'GNews', api: 'gnews', dias: 45,
+      q: 'witchcraft OR occult OR paranormal OR exorcism OR poltergeist OR occultism' },
+    { id: 'newsapi', nombre: 'NewsAPI', api: 'newsapi', dias: 45,
+      q: '(witchcraft OR occultism OR paranormal OR poltergeist OR exorcism) NOT (Marvel OR anime OR trailer OR Netflix OR videogame OR PlayStation OR football)' }
+  ]
 };
 
-/* ── CONSTANTS ────────────────────────────────────────── */
-const PROXY        = 'https://corsproxy.io/?url=';
-const FALLBACK_IMG = 'https://images.unsplash.com/photo-1509023464722-18d996393ca8?w=400&h=250&fit=crop&auto=format&q=80';
-const CACHE_TTL    = 30 * 60 * 1000;
-const PER_PAGE     = 6;   // 6 cards → load-more aparece con ≥7 artículos
+/* ============================================================
+   FILTRO TEMÁTICO
+   Palabras COMPLETAS y sin tildes (así «Switch» no cuenta como «witch»).
+   FUERTE: inequívocamente ocultista. DÉBIL: solo suma en compañía
+   («los fantasmas del pasado», «el espíritu navideño»…).
+   ============================================================ */
+const lista = s => s.trim().split(/\s*\|\s*/).map(p => new RegExp(`(?<![a-z0-9ñ])(?:${p})(?![a-z0-9ñ])`));
 
-/* ── OCCULT FILTER KEYWORDS ───────────────────────────── */
-const OCCULT_KW = new Set([
-  // ES
-  'ocultismo','brujería','brujo','bruja','hechizo','ritual','satán','demonio',
-  'fantasma','espíritu','aparición','casa embrujada','exorcismo','paranormal',
-  'sobrenatural','psíquico','telepatía','clarividencia','ouija','poltergeist',
-  'esoterismo','misticismo','alquimia','tarot','astral','medium','aura',
-  'nigromancia','magia','wicca','pagano','druida','hermetismo','runa','grimorio',
-  'sabbath','aquelarre','nigromante','ánima','espectro','posesión','invocación',
-  // EN
-  'occult','witchcraft','witch','spell','satan','demon','ghost','spirit',
-  'haunted','exorcism','psychic','telepathy','clairvoyance','esoteric',
-  'mysticism','alchemy','astrology','pagan','wicca','magic','supernatural',
-  'paranormal','cryptid','mystical','hermetism','rune','grimoire','necromancy',
-  'divination','voodoo','sigil','coven','druid','shaman','ritual','séance'
-]);
-
-const EXCLUDE_KW = new Set([
-  'hot dog','hotdog','perro caliente','fútbol','soccer','basketball',
-  'tennis','golf','football','nfl','nba','mlb','nhl'
-]);
-
-/* ── RSS FEEDS ────────────────────────────────────────── */
-// ES: solo feeds en castellano — las APIs (language=es) son la fuente principal
-const RSS_ES = [
-  { url: 'https://www.misteriosdeluniverso.net/feeds/posts/default',  name: 'Misterios del Universo', trusted: true },
-  { url: 'https://mundoparanormal.net/feed/',                          name: 'Mundo Paranormal',        trusted: true },
-  { url: 'https://www.diegoaparicio.com/feed/',                        name: 'Diego Aparicio',          trusted: true },
-];
-
-// EN: feeds especializados en inglés — fuente principal de contenido EN
-const RSS_EN = [
-  { url: 'https://wildhunt.org/feed',                          name: 'The Wild Hunt',           trusted: true },
-  { url: 'https://occult-world.com/feed/',                     name: 'Occult World',            trusted: true },
-  { url: 'https://mysteriousuniverse.org/feed/',               name: 'Mysterious Universe',     trusted: true },
-  { url: 'https://www.coasttocoastam.com/feed/',               name: 'Coast to Coast AM',       trusted: true },
-  { url: 'https://www.dailygrail.com/feed/',                   name: 'The Daily Grail',         trusted: true },
-  { url: 'https://www.llewellyn.com/rss.php',                  name: 'Llewellyn',               trusted: true },
-  { url: 'https://www.fatemag.com/feed/',                      name: 'Fate Magazine',           trusted: true },
-  { url: 'https://www.phantomsandmonsters.com/feeds/posts/default', name: 'Phantoms & Monsters', trusted: true },
-  { url: 'https://www.newdawnmagazine.com/feed',               name: 'New Dawn Magazine',       trusted: true },
-  { url: 'https://buriedsecretspodcast.com/feed/',             name: 'Buried Secrets',          trusted: true },
-  { url: 'https://www.theoccultist.net/feed/',                 name: 'The Occultist',           trusted: true },
-  { url: 'https://thedevilsworkshop.org/feed/',                name: "The Devil's Workshop",    trusted: true },
-];
-
-/* ── STATE ────────────────────────────────────────────── */
-let allEs = [], allEn = [];
-let filteredEs = [], filteredEn = [];
-let page = 1;
-let isLoading = false;
-let mode = localStorage.getItem('ocult_mode') || 'es';
-let searchQuery = '';
-let activeFilters = new Set();
-
-/* ── DOM ──────────────────────────────────────────────── */
-const gridEs      = document.getElementById('news-es');
-const gridEn      = document.getElementById('news-en');
-const colEs       = document.getElementById('col-es');
-const colEn       = document.getElementById('col-en');
-const loadMoreBtn = document.getElementById('load-more-btn');
-const searchInput = document.getElementById('search-input');
-const chipsBar    = document.getElementById('chips-bar');
-const refreshBtn  = document.getElementById('refresh-btn');
-document.getElementById('yr').textContent = new Date().getFullYear();
-
-/* ── ESCAPE (XSS) ─────────────────────────────────────── */
-const E = {
-  html(s) {
-    return String(s ?? '')
-      .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
-      .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+const TEMA = {
+  es: {
+    fuerte: lista(`ocultis(?:mo|tas?) | brujeri[a-z]* | bruj[oa]s? | embrujad[oa]s? | hechicer[a-z]* | hechizos? | exorcis[a-z]*
+      | endemoniad[oa]s? | demonolog[a-z]* | satani[a-z]* | paranormal(?:es)? | parapsicolog[a-z]* | poltergeists? | ouija
+      | aquelarres? | grimorios? | nigroman[a-z]* | esoteri[a-z]* | tarot | tarotistas? | alquimi[a-z]* | clarividen[a-z]*
+      | videntes? | espiritis[a-z]* | sobrenatural(?:es)? | casas? encantadas? | wicca | magia (?:negra|blanca|ancestral)
+      | vudu | hoodoo | santeria | chaman(?:es|ismo|ica|ico)? | astrolog[a-z]* | psicofonias? | aleister crowley | pagan[oa]s?
+      | paganismo | neopagan[a-z]* | druidas? | mal de ojo | necromancia | nostradamus | cazafantasmas | malleus maleficarum | templo de seth(?:h)?`),
+    debil: lista(`fantasmas? | fantasmal(?:es)? | demonios? | demoniac[oa]s? | diablo | satan | rituales | ritual | espiritus | espectros?
+      | aparicion(?:es)? | maldicion(?:es)? | maldit[oa]s? | conjuros? | posesion(?:es)? | magia | magic[oa]s? | mistic[a-z]*
+      | profecias? | presagios? | amuletos? | talisman(?:es)? | runas? | leyendas? | misterios? | misterios[oa]s? | enigmas?
+      | inexplicables? | ocult[oa]s? | vampir[a-z]* | hombre lobo | mason[a-z]* | templari[oa]s? | sabana santa | sindone
+      | mas alla | almas? | horoscopos? | supersticion(?:es)? | hermetic[a-z]* | entidad(?:es)? | criptid[oa]s? | escalofriantes?`)
   },
-  attr(s) { return String(s ?? '').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+  en: {
+    fuerte: lista(`occult[a-z]* | witch(?:es|craft|ery|y)? | warlocks? | exorcis[a-z]* | paranormal | parapsycholog[a-z]*
+      | poltergeists? | haunted | hauntings | ghost (?:hunt[a-z]*|stor(?:y|ies)|sightings?|child) | psychics? | clairvoyan[a-z]*
+      | seances? | ouija | necroman[a-z]* | grimoires? | alchem[a-z]* | astrolog[a-z]* | tarot | divination | voodoo | hoodoo
+      | wicca[a-z]* | neopagan[a-z]* | pagan[a-z]* | heathen[a-z]* | druid[a-z]* | satani[a-z]* | cryptids? | magick | shaman[a-z]*
+      | covens? | demonolog[a-z]* | esotericism | theosoph[a-z]* | spiritualis[a-z]* | aleister crowley | aradia`),
+    debil: lista(`ghosts? | ghostly | haunting | demons? | demonic | devils? | satan | supernatural | esoteric | mystic[a-z]*
+      | spirits? | spells? | curse[sd]? | rituals? | magic(?:al|ians?)? | runes? | omens? | prophec[a-z]* | amulets? | talismans?
+      | folklore | bigfoot | spooky | eerie | vampir[a-z]* | werewol[a-z]* | apparitions? | sorcer[a-z]* | solstice | angels?
+      | superstiti[a-z]* | psychical | otherworldly | unexplained | ufos? | mediumship`)
+  }
 };
 
-/* ── CACHE ────────────────────────────────────────────── */
-const cache = {
-  set(k, d, langSafe = false) {
-    try { localStorage.setItem(k, JSON.stringify({ ts: Date.now(), data: d, _langSafe: langSafe })); } catch(_) {}
-  },
-  get(k) {
-    try {
-      const raw = localStorage.getItem(k);
-      if (!raw) return null;
-      const o = JSON.parse(raw);
-      if (Date.now() - o.ts > CACHE_TTL) { localStorage.removeItem(k); return null; }
-      return o.data;
-    } catch(_) { return null; }
-  },
-  clear(k) { try { localStorage.removeItem(k); } catch(_) {} }
-};
+// Metáforas: se borran antes de puntuar para que no cuenten.
+const METAFORAS = /cazas? de brujas|witch[- ]hunts?(?!ing)|spirits? of christmas|espiritu navideno|team spirit|ghosted|ghost(?:writer|writing|rider| kitchens?)|fantasmas? del pasado|en espiritu|magic(?:a)? (?:johnson|navidad)/g;
 
-/* ── KEYWORD FILTER ───────────────────────────────────── */
-// Si el feed es de confianza (trusted:true), aceptamos todos sus artículos
-// sin pasar el filtro de keywords para no perder contenido temático.
-function isOccult(title = '', desc = '', trusted = false) {
-  if (trusted) return true;
-  const tl = title.toLowerCase();
-  const dl = desc.toLowerCase();
-  for (const w of EXCLUDE_KW) { if (tl.includes(w) || dl.includes(w)) return false; }
-  for (const w of OCCULT_KW)  { if (tl.includes(w) || dl.includes(w)) return true;  }
-  return false;
+// Ficción, deporte, software y publicidad. Solo se aplica a la prensa generalista (API).
+const RUIDO = lista(`videojuegos? | video ?games? | gameplay | playstation | ps[45] | xbox | nintendo | steam | gta | marvel | dc comics
+  | comics? | x-orcists? | anime | manga | netflix | hbo | disney | hulu | prime video | movistar | paramount | box office | trailers? | teaser | taquilla
+  | season \\d+ | temporada \\d+ | episodes? | s\\d\\de\\d\\d | sequel | showrunner | masterchef | gran hermano | reality | harry potter | hogwarts
+  | futbol | football | soccer | basketball | baloncesto | nba | nfl | mlb | laliga | champions | premier league | goles | gol | estadio
+  | separatis[a-z]* | puigdemont | psoe | pypi | npm | github | v\\d+\\.\\d+[a-z0-9.-]* | torrent | nasdaq | snacks?
+  | hot ?dogs? | perritos? calientes? | horoscopo (?:de )?hoy | horoscopo diario | tarot telefonico | predicciones gratis | tarot gratis | signo zodiacal
+  | quiz | gift guide | black friday | descuentos? | juegos? de rol`);
+
+const plano = s => String(s || '').toLowerCase()
+  .replace(/ñ/g, '\u0001').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\u0001/g, 'ñ')
+  .replace(/[’‘]/g, "'").replace(/\s+/g, ' ');
+
+const cuenta = (regs, t) => regs.reduce((n, r) => n + (r.test(t) ? 1 : 0), 0);
+
+// Título fuerte 4 · título débil 2 · resumen fuerte 2 (máx. 4) · resumen débil 1 (máx. 2)
+function puntuar(titulo, resumen, lang) {
+  const t = plano(titulo).replace(METAFORAS, ' ');
+  const d = plano(resumen).replace(METAFORAS, ' ');
+  const { fuerte, debil } = TEMA[lang];
+  const tf = cuenta(fuerte, t), df = cuenta(fuerte, d);
+  const puntos = 4 * Math.min(tf, 2) + 2 * Math.min(cuenta(debil, t), 2)
+               + 2 * Math.min(df, 2) + Math.min(cuenta(debil, d), 2);
+  return { puntos, fuertes: tf + df };
 }
 
-/* ── NORMALIZER ───────────────────────────────────────── */
-function norm(raw) {
+function esTematica(a, f, lang) {
+  const { puntos, fuertes } = puntuar(a.title, a.description, lang);
+  if (f.api) {
+    // Prensa generalista: exige un término inequívoco y que el tema sea central
+    if (cuenta(RUIDO, plano(`${a.title} ${a.description}`))) return false;
+    return fuertes > 0 && puntos >= 4;
+  }
+  if (f.secciones && f.secciones.test(a.secciones || '')) return true;
+  return puntos >= f.min;
+}
+
+// Idioma aproximado por palabras funcionales (para medios que mezclan ES y EN)
+const FUNC_ES = /(?<![a-z])(?:el|la|los|las|de|del|que|un|una|por|con|en|para|su|se|es)(?![a-z])/g;
+const FUNC_EN = /(?<![a-z])(?:the|of|and|to|in|is|with|for|that|from|on|this|are|by|my)(?![a-z])/g;
+function idiomaDe(texto) {
+  const t = plano(texto);
+  return (t.match(FUNC_EN) || []).length > (t.match(FUNC_ES) || []).length ? 'en' : 'es';
+}
+
+/* ============================================================
+   NORMALIZACIÓN
+   ============================================================ */
+// DOMParser no ejecuta nada ni carga imágenes: seguro con HTML ajeno
+const aDoc  = html => new DOMParser().parseFromString(String(html || ''), 'text/html');
+const aTexto = html => {
+  const doc = aDoc(html);
+  doc.querySelectorAll('script,style').forEach(n => n.remove());
+  return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+};
+const recorta = (t, n) => t.length > n ? t.slice(0, n).replace(/\s+\S*$/, '') + '…' : t;
+
+function urlSegura(u) {
+  try {
+    const x = new URL(String(u || '').trim());
+    if (x.protocol !== 'https:' && x.protocol !== 'http:') return '';
+    return x.href;
+  } catch { return ''; }
+}
+function imagenSegura(u) {
+  return urlSegura(u)
+    .replace(/^http:/, 'https:')                                          // evita contenido mixto
+    .replace(/(blogger\.googleusercontent\.com|bp\.blogspot\.com)(.*)\/s\d+(?:-[^/]*)?\//, '$1$2/s640/'); // miniatura de Blogger → tamaño útil
+}
+
+function articulo(o) {
+  const fecha = Date.parse(o.fecha);
   return {
-    title:       (raw.title        || '').trim() || 'Sin título',
-    url:         (raw.url          || raw.link  || '').trim(),
-    publishedAt: raw.publishedAt   || raw.published_at || raw.published || new Date().toISOString(),
-    description: (raw.description  || raw.content || '').replace(/<[^>]*>/g, '').trim(),
-    urlToImage:  raw.urlToImage    || raw.image || raw.image_url || '',
-    source:      { name: (raw.source?.name || raw.source || raw.source_id || 'Desconocido').trim() },
-    sourceType:  raw.sourceType || 'API'
+    title: aTexto(o.titulo),
+    url: urlSegura(o.url),
+    publishedAt: Number.isNaN(fecha) ? 0 : Math.min(fecha, Date.now()),
+    description: recorta(aTexto(o.resumen).replace(/\s*(?:The post|La entrada) .{0,200}?(?:appeared first on|se publicó primero en|aparece primero en).*$/i, ''), 280),
+    urlToImage: imagenSegura(o.imagen),
+    source: { name: aTexto(o.medio) || 'Desconocido' },
+    sourceType: o.tipo,
+    secciones: o.secciones || ''
   };
 }
 
-/* ── RSS HELPERS ──────────────────────────────────────── */
-function rssImage(item) {
-  const mc = item.querySelector('media\\:content, content');
-  if (mc) { const u = mc.getAttribute('url'); if (u) return u; }
-  const enc = item.querySelector('enclosure[type^="image"]');
-  if (enc) { const u = enc.getAttribute('url'); if (u) return u; }
-  const desc = item.querySelector('description, summary')?.textContent || '';
-  const m = desc.match(/<img[^>]+src=["']([^"']+)["']/i);
-  return m ? m[1] : '';
-}
-
-function rssText(item) {
-  const raw = item.querySelector('description, summary, content')?.textContent || '';
-  const d = document.createElement('div');
-  d.innerHTML = raw;
-  const t = d.textContent.trim();
-  return t.length > 280 ? t.slice(0, 280) + '…' : t;
-}
-
-/* ── FETCHERS ─────────────────────────────────────────── */
-
-async function fetchNewsdata(lang) {
-  const q = lang === 'es'
-    ? 'ocultismo OR brujería OR paranormal OR esoterismo OR satán OR tarot'
-    : 'occult OR witchcraft OR paranormal OR esoteric OR ghost OR psychic';
-  const url = `https://newsdata.io/api/1/news?apikey=${API.NEWSDATA}&q=${encodeURIComponent(q)}&language=${lang}&image=1`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Newsdata ${res.status}`);
-  const data = await res.json();
-  return (data.results || [])
-    .filter(a => isOccult(a.title, a.description, true)) // query ya filtra por tema
-    .map(a => norm({
-      title: a.title, url: a.link, publishedAt: a.pubDate,
-      description: a.description, urlToImage: a.image_url,
-      source: { name: a.source_name || a.source_id || 'Newsdata' },
-      sourceType: 'API'
-    }));
-}
-
-async function fetchTheNews(lang) {
-  const q = lang === 'es' ? 'ocultismo brujería paranormal' : 'occult witchcraft paranormal';
-  const locale = lang === 'es' ? 'es,mx,ar' : 'us,gb,au,ca';
-  const url = `https://api.thenewsapi.com/v1/news/all?api_token=${API.THENEWS}&search=${encodeURIComponent(q)}&locale=${locale}&limit=3&language=${lang}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`TheNewsAPI ${res.status}`);
-  const data = await res.json();
-  return (data.data || [])
-    .filter(a => isOccult(a.title, a.description, true)) // query ya filtra por tema
-    .map(a => norm({
-      title: a.title, url: a.url, publishedAt: a.published_at,
-      description: a.description, urlToImage: a.image_url,
-      source: { name: typeof a.source === 'string' ? a.source : (a.source?.name || 'TheNewsAPI') },
-      sourceType: 'API'
-    }));
-}
-
-async function fetchCurrents(lang) {
-  const q = lang === 'es' ? 'ocultismo brujería paranormal tarot' : 'occult witchcraft ghost paranormal';
-  const target = `https://api.currentsapi.services/v1/search?apiKey=${API.CURRENTS}&keywords=${encodeURIComponent(q)}&language=${lang}`;
-  const res = await fetch(PROXY + encodeURIComponent(target));
-  if (!res.ok) throw new Error(`Currents ${res.status}`);
-  const data = await res.json();
-  return (data.news || [])
-    .filter(a => isOccult(a.title, a.description, true)) // query ya filtra por tema
-    .map(a => norm({
-      title: a.title, url: a.url, publishedAt: a.published,
-      description: a.description,
-      urlToImage: (!a.image || a.image === 'None') ? '' : a.image,
-      source: { name: a.author || 'Currents API' },
-      sourceType: 'API'
-    }));
-}
-
-async function fetchMediastack(lang) {
-  const kw = lang === 'es'
-    ? 'ocultismo,brujeria,paranormal,esoterismo'
-    : 'occult,witchcraft,paranormal,esoteric';
-  const target = `http://api.mediastack.com/v1/news?access_key=${API.MEDIASTACK}&keywords=${kw}&languages=${lang}&limit=25&sort=published_desc`;
-  const res = await fetch(PROXY + encodeURIComponent(target));
-  if (!res.ok) throw new Error(`Mediastack ${res.status}`);
-  const data = await res.json();
-  return (data.data || [])
-    .filter(a => isOccult(a.title, a.description, true)) // query ya filtra por tema
-    .map(a => norm({
-      title: a.title, url: a.url, publishedAt: a.published_at,
-      description: a.description, urlToImage: a.image,
-      source: { name: a.source || 'Mediastack' },
-      sourceType: 'API'
-    }));
-}
-
-async function fetchRSS(feed) {
-  const res = await fetch(PROXY + encodeURIComponent(feed.url));
-  if (!res.ok) throw new Error(`RSS ${feed.name} ${res.status}`);
-  const xml = await res.text();
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.querySelector('parsererror')) throw new Error(`RSS parse: ${feed.name}`);
-  return Array.from(doc.querySelectorAll('item, entry'))
-    .map(item => {
-      const link = (
-        item.querySelector('link')?.getAttribute('href') ||
-        item.querySelector('link')?.textContent || ''
-      ).trim();
-      const pub =
-        item.querySelector('pubDate')?.textContent ||
-        item.querySelector('published')?.textContent ||
-        item.querySelector('updated')?.textContent || '';
-      const title = item.querySelector('title')?.textContent || '';
-      const desc  = rssText(item);
-      if (!isOccult(title, desc, !!feed.trusted)) return null;
-      return norm({
-        title, url: link, publishedAt: pub,
-        description: desc, urlToImage: rssImage(item),
-        source: { name: feed.name },
-        sourceType: 'RSS'
-      });
-    })
-    .filter(Boolean);
-}
-
-/* ── AGGREGATE ────────────────────────────────────────── */
-async function fetchAll(lang, forceRefresh = false) {
-  const key = `ocult_v2_${lang}`;
-  if (!forceRefresh) {
-    const hit = cache.get(key);
-    if (hit) { console.info(`[Cache] ${lang} (${hit.length})`); return hit; }
-  } else { cache.clear(key); }
-
-  const rss = lang === 'es' ? RSS_ES : RSS_EN;
-  const tasks = [
-    fetchNewsdata(lang),
-    fetchTheNews(lang),
-    fetchCurrents(lang),
-    fetchMediastack(lang),
-    ...rss.map(fetchRSS)
-  ];
-
-  const settled = await Promise.allSettled(tasks);
-  settled.forEach((r, i) => {
-    if (r.status === 'rejected') console.warn(`Source ${i} failed:`, r.reason?.message);
-  });
-
-  const all = settled.filter(r => r.status === 'fulfilled').flatMap(r => r.value);
-
-  const seen = new Set();
-  const unique = all.filter(a => {
-    if (!a.url || !a.title) return false;
-    const k = a.title.toLowerCase().replace(/\W+/g, '').slice(0, 42);
-    if (!k || seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-
-  unique.sort((a, b) => new Date(b.publishedAt) - new Date(a.publishedAt));
-  cache.set(key, unique, true /* langSafe */);
-  console.info(`[Fetch] ${lang}: ${unique.length} articles`);
-  return unique;
-}
-
-/* ── SEARCH FILTER ────────────────────────────────────── */
-function applyFilters(articles) {
-  let res = articles;
-  if (searchQuery) {
-    const q = searchQuery.toLowerCase();
-    res = res.filter(a =>
-      a.title.toLowerCase().includes(q) ||
-      a.description.toLowerCase().includes(q) ||
-      a.source.name.toLowerCase().includes(q)
-    );
-  }
-  if (activeFilters.size > 0) {
-    res = res.filter(a => activeFilters.has(a.source.name));
-  }
+/* ============================================================
+   DESCARGA
+   ============================================================ */
+async function pedir(ruta) {
+  const res = await fetch(PROXY + ruta, { signal: AbortSignal.timeout(TIMEOUT) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res;
 }
 
-/* ── RENDER ───────────────────────────────────────────── */
-function fmtDate(iso, lang) {
-  try {
-    return new Date(iso).toLocaleDateString(lang === 'es' ? 'es-ES' : 'en-US', {
-      year: 'numeric', month: 'long', day: 'numeric'
-    });
-  } catch(_) { return ''; }
+async function bajarAPI(f, lang) {
+  const data = await (await pedir(`/${f.api}?q=${encodeURIComponent(f.q)}&lang=${lang}`)).json();
+  if (!Array.isArray(data.articles)) throw new Error(data.message || data.error || 'respuesta sin artículos');
+  return data.articles.map(a => articulo({
+    titulo: a.title, url: a.url, fecha: a.publishedAt, resumen: a.description,
+    imagen: a.urlToImage || a.image, medio: a.source?.name, tipo: 'API'
+  }));
 }
 
-function makeCard(art, lang) {
-  const isEn = lang === 'en';
-  const img  = art.urlToImage || FALLBACK_IMG;
-  const date = fmtDate(art.publishedAt, lang);
-  const src  = art.source.name;
-  const badge = art.sourceType === 'RSS'
-    ? `<span class="badge-rss" aria-label="Fuente RSS">✦ RSS</span>`
-    : `<span class="badge-verified" aria-label="Fuente API">✓ API</span>`;
-
-  const el = document.createElement('article');
-  el.className = 'card';
-  el.innerHTML = `
-    <img class="card-img" src="${E.attr(img)}" alt="" loading="lazy"
-         onerror="this.src='${FALLBACK_IMG}'">
-    <div class="card-body">
-      <div class="card-meta">
-        <time class="card-date" datetime="${E.attr(art.publishedAt)}">${date}</time>
-        <span class="card-source" title="${E.attr(src)}">${E.html(src)}</span>
-      </div>
-      <h3 class="card-title">${E.html(art.title)}${badge}</h3>
-      ${art.description ? `<p class="card-desc">${E.html(art.description)}</p>` : ''}
-      <div class="card-actions">
-        <a class="read-more"
-           href="${E.attr(art.url)}"
-           target="_blank" rel="noopener noreferrer"
-           aria-label="${isEn ? 'Read more' : 'Leer más'}: ${E.attr(art.title)}">
-          ${isEn ? 'Read more →' : 'Leer más →'}
-        </a>
-        ${isEn ? `<button class="translate-btn"
-            data-title="${E.attr(art.title)}"
-            data-desc="${E.attr(art.description)}"
-            aria-label="Traducir al español">
-            <i class="fas fa-language" aria-hidden="true"></i> Traducir
-          </button>` : ''}
-      </div>
-    </div>`;
-  return el;
-}
-
-function renderPage(grid, articles, lang, p) {
-  if (p === 1) grid.innerHTML = '';
-  const slice = articles.slice((p - 1) * PER_PAGE, p * PER_PAGE);
-  if (!slice.length && p === 1) {
-    grid.innerHTML = `<div class="state-msg">
-      <i class="fas fa-moon" aria-hidden="true"></i>
-      <span>${lang === 'es' ? 'Ninguna visión encontrada.' : 'No visions found.'}</span>
-    </div>`;
-    return;
+function imagenRSS(item, cuerpo) {
+  for (const tag of ['media:content', 'media:thumbnail', 'enclosure']) {
+    for (const n of item.getElementsByTagName(tag)) {
+      const u = n.getAttribute('url');
+      const tipo = `${n.getAttribute('type') || ''}${n.getAttribute('medium') || ''}`;
+      if (u && (!tipo || /image/.test(tipo))) return u;
+    }
   }
-  const frag = document.createDocumentFragment();
-  slice.forEach(a => frag.appendChild(makeCard(a, lang)));
-  grid.appendChild(frag);
+  const img = [...aDoc(cuerpo).querySelectorAll('img[src]')].find(i => i.getAttribute('width') !== '1');
+  return img ? img.getAttribute('src') : '';
 }
 
-/* ── CHIPS ────────────────────────────────────────────── */
-function buildChips() {
-  [...chipsBar.querySelectorAll('.chip')].forEach(c => c.remove());
-  const sources = [...new Set([
-    ...allEs.map(a => a.source.name),
-    ...allEn.map(a => a.source.name)
-  ])].filter(Boolean).sort((a, b) => a.localeCompare(b));
-
-  sources.forEach(src => {
-    const btn = document.createElement('button');
-    btn.className = 'chip';
-    btn.textContent = src;
-    btn.setAttribute('aria-pressed', 'false');
-    btn.addEventListener('click', () => {
-      if (activeFilters.has(src)) {
-        activeFilters.delete(src);
-        btn.classList.remove('active');
-        btn.setAttribute('aria-pressed', 'false');
-      } else {
-        activeFilters.add(src);
-        btn.classList.add('active');
-        btn.setAttribute('aria-pressed', 'true');
-      }
-      applyAndRender();
+async function bajarFeed(url, nombre) {
+  const doc = new DOMParser().parseFromString(await (await pedir(`/rss?url=${encodeURIComponent(url)}`)).text(), 'application/xml');
+  if (doc.querySelector('parsererror')) throw new Error('el feed no es XML válido');
+  const hijo = (it, ...tags) => {
+    for (const t of tags) for (const n of it.children) if (n.nodeName.toLowerCase() === t && n.textContent.trim()) return n.textContent.trim();
+    return '';
+  };
+  return [...doc.querySelectorAll('item, entry')].map(it => {
+    const largo = hijo(it, 'content:encoded', 'content', 'description', 'summary');
+    const enlace = [...it.children].find(n => n.nodeName === 'link' && (n.getAttribute('rel') || 'alternate') === 'alternate');
+    return articulo({
+      titulo: hijo(it, 'title'),
+      url: enlace?.getAttribute('href') || enlace?.textContent,
+      fecha: hijo(it, 'pubdate', 'published', 'updated', 'dc:date'),
+      resumen: hijo(it, 'description', 'summary', 'content', 'content:encoded'),
+      imagen: imagenRSS(it, `${hijo(it, 'description')} ${largo}`),
+      medio: nombre, tipo: 'RSS',
+      secciones: [...it.children].filter(n => n.nodeName === 'category').map(n => n.textContent.trim()).join(', ')
     });
-    chipsBar.appendChild(btn);
   });
 }
 
-/* ── APPLY + RENDER ───────────────────────────────────── */
-function applyAndRender() {
-  page = 1;
-  filteredEs = applyFilters(allEs);
-  filteredEn = applyFilters(allEn);
-  if (mode !== 'en') renderPage(gridEs, filteredEs, 'es', 1);
-  if (mode !== 'es') renderPage(gridEn, filteredEn, 'en', 1);
+async function bajarRSS(f) {
+  const r = await Promise.allSettled(f.urls.map(u => bajarFeed(u, f.nombre)));
+  const ok = r.filter(x => x.status === 'fulfilled');
+  if (!ok.length) throw r[0].reason;
+  return ok.flatMap(x => x.value);
+}
+
+/* ── Caché por fuente ─────────────────────────────────────── */
+const cache = {
+  clave: (lang, f) => `${CACHE_PRE}${lang}_${f.id}`,
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, data) { try { localStorage.setItem(k, JSON.stringify({ ts: Date.now(), data })); } catch { /* sin espacio: se sigue sin caché */ } }
+};
+
+// Devuelve { f, estado: 'ok' | 'guardada' | 'caida', data, error }
+async function cargarFuente(f, lang, forzar) {
+  const k = cache.clave(lang, f);
+  const previa = cache.get(k);
+  if (!forzar && previa && Date.now() - previa.ts < CACHE_TTL) return { f, estado: 'ok', data: previa.data };
+  try {
+    const crudas = await (f.api ? bajarAPI(f, lang) : bajarRSS(f));
+    const data = crudas.filter(a =>
+      a.title && a.url && a.publishedAt &&
+      Date.now() - a.publishedAt < f.dias * DAY &&
+      (!f.idioma || idiomaDe(`${a.title}. ${a.description}`) === lang) &&
+      esTematica(a, f, lang));
+    cache.set(k, data);
+    return { f, estado: 'ok', data };
+  } catch (e) {
+    const error = e.name === 'TimeoutError' ? 'tarda demasiado en responder' : e.message;
+    console.warn(`[${lang}] ${f.nombre}: ${error}`);
+    if (previa && Date.now() - previa.ts < STALE_MAX) return { f, estado: 'guardada', data: previa.data, error };
+    return { f, estado: 'caida', data: [], error };
+  }
+}
+
+/* ── Duplicados: misma URL o titulares con ≥60 % de palabras comunes ── */
+const palabras = t => new Set(plano(t).replace(/[^a-z0-9ñ ]/g, ' ').split(' ').filter(w => w.length > 3));
+const claveURL = u => { const x = new URL(u); return (x.hostname.replace(/^www\./, '') + x.pathname).replace(/\/+$/, '').toLowerCase(); };
+function sinDuplicados(arts) {
+  const urls = new Set(), vistos = [];
+  return arts.filter(a => {
+    const u = claveURL(a.url), p = palabras(a.title);
+    if (urls.has(u)) return false;
+    for (const q of vistos) {
+      const comunes = [...p].filter(w => q.has(w)).length;
+      const base = Math.min(p.size, q.size);
+      if ((base >= 3 && comunes / base >= .6) || (p.size === q.size && comunes === p.size && p.size > 0)) return false;
+    }
+    urls.add(u); vistos.push(p);
+    return true;
+  });
+}
+
+async function cargarIdioma(lang, forzar) {
+  const fuentes = await Promise.all(FUENTES[lang].map(f => cargarFuente(f, lang, forzar)));
+  const arts = sinDuplicados(fuentes.flatMap(r => r.data).sort((a, b) => b.publishedAt - a.publishedAt));
+  return { fuentes, arts };
+}
+
+/* ============================================================
+   ESTADO Y DOM
+   ============================================================ */
+const IDIOMAS = ['es', 'en'];
+const datos = { es: null, en: null };          // { fuentes, arts } una vez cargado
+const filtradas = { es: [], en: [] };
+let page = 1;
+let isLoading = false;
+let searchQuery = '';
+const activeFilters = new Set();
+let mode = (() => { try { return localStorage.getItem('ocult_mode'); } catch { return null; } })();
+if (!['es', 'en', 'both'].includes(mode)) mode = 'es';
+
+const $ = id => document.getElementById(id);
+const grid = { es: $('news-es'), en: $('news-en') };
+const col  = { es: $('col-es'),  en: $('col-en') };
+const loadMoreBtn = $('load-more-btn');
+const searchInput = $('search-input');
+const chipsBar    = $('chips-bar');
+const refreshBtn  = $('refresh-btn');
+const estadoBox   = $('estado-fuentes');
+$('yr').textContent = new Date().getFullYear();
+
+const visibles = () => mode === 'both' ? IDIOMAS : [mode];
+
+const esc = s => String(s ?? '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+/* ── Ilustraciones de reserva propias (sin servidores ajenos) ── */
+const ILUSTRACIONES = [
+  '<path d="M222 62a62 62 0 1 0 0 101 50 50 0 1 1 0-101Z"/><path d="m250 92 5 14 14 5-14 5-5 14-5-14-14-5 14-5Z"/>',
+  '<path d="M110 112q90-78 180 0-90 78-180 0Z"/><circle cx="200" cy="112" r="30"/><circle cx="200" cy="112" r="11"/><path d="M200 46V26M145 56l-10-17M255 56l10-17"/>',
+  '<circle cx="200" cy="112" r="74"/><path d="m200 38 43.500 133.900L129.600 89.100h140.800L156.500 171.900Z"/>',
+  '<path d="M178 190v-88q22-14 44 0v88ZM200 95V82"/><path d="M200 82q-20-18 0-46 20 28 0 46Z"/><path d="M150 190h100"/>'
+].map(d => `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 225"><rect width="400" height="225" fill="#160a20"/><g fill="none" stroke="#c9a84c" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" opacity=".75">${d}</g></svg>`)}`);
+const ilustracion = t => ILUSTRACIONES[[...t].reduce((n, c) => (n * 31 + c.charCodeAt(0)) >>> 0, 7) % ILUSTRACIONES.length];
+
+/* ============================================================
+   PINTAR
+   ============================================================ */
+const fecha = (ts, lang) => new Date(ts).toLocaleDateString(lang === 'es' ? 'es-ES' : 'en-GB', { year: 'numeric', month: 'long', day: 'numeric' });
+
+function makeCard(a, lang) {
+  const isEn = lang === 'en';
+  const el = document.createElement('article');
+  el.className = 'card';
+  el.innerHTML = `
+    <img class="card-img" src="${esc(a.urlToImage || ilustracion(a.title))}" alt="" loading="lazy" referrerpolicy="no-referrer">
+    <div class="card-body">
+      <div class="card-meta">
+        <time class="card-date" datetime="${new Date(a.publishedAt).toISOString()}">${fecha(a.publishedAt, lang)}</time>
+        <span class="card-source" title="${esc(a.source.name)}">${esc(a.source.name)}</span>
+      </div>
+      <h3 class="card-title"><span class="card-title-text">${esc(a.title)}</span>${a.sourceType === 'RSS'
+        ? '<span class="badge-rss" title="Medio especializado">✦ RSS</span>'
+        : '<span class="badge-verified" title="Prensa general">✓ API</span>'}</h3>
+      ${a.description ? `<p class="card-desc">${esc(a.description)}</p>` : ''}
+      <div class="card-actions">
+        <a class="read-more" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer"
+           aria-label="${isEn ? 'Read more' : 'Leer más'}: ${esc(a.title)}">${isEn ? 'Read more' : 'Leer más'} →</a>
+        ${isEn ? '<button class="translate-btn"><i class="fas fa-language" aria-hidden="true"></i> Traducir</button>' : ''}
+      </div>
+    </div>`;
+  el.querySelector('.card-img').addEventListener('error', e => { e.target.src = ilustracion(a.title); }, { once: true });
+  el.querySelector('.translate-btn')?.addEventListener('click', e => traducir(e.currentTarget, el, a));
+  return el;
+}
+
+const mensaje = (icono, texto, clase = '') =>
+  `<div class="state-msg ${clase}"><i class="fas ${icono}" aria-hidden="true"></i><span>${texto}</span></div>`;
+
+function renderPage(lang, desde, hasta) {
+  if (desde === 0) grid[lang].innerHTML = '';
+  const trozo = filtradas[lang].slice(desde, hasta);
+  if (!trozo.length && desde === 0) {
+    const caidas = datos[lang].fuentes.every(r => r.estado === 'caida');
+    grid[lang].innerHTML = caidas
+      ? mensaje('fa-exclamation-triangle', lang === 'es' ? 'Ninguna fuente responde ahora mismo. Prueba a actualizar dentro de un rato.' : 'No source is responding right now. Please refresh in a while.', 'error')
+      : mensaje('fa-moon', lang === 'es' ? 'Ninguna visión encontrada.' : 'No visions found.');
+    return;
+  }
+  grid[lang].append(...trozo.map(a => makeCard(a, lang)));
+}
+
+function applyFilters(arts) {
+  const q = plano(searchQuery);
+  return arts.filter(a =>
+    (!q || plano(`${a.title} ${a.description} ${a.source.name}`).includes(q)) &&
+    (!activeFilters.size || activeFilters.has(a.source.name)));
+}
+
+function applyAndRender(conservarPagina = false) {
+  if (!conservarPagina) page = 1;
+  for (const lang of visibles()) {
+    if (!datos[lang]) continue;
+    filtradas[lang] = applyFilters(datos[lang].arts);
+    renderPage(lang, 0, page * PER_PAGE);
+  }
   refreshLoadMore();
 }
 
 function refreshLoadMore() {
-  const moreEs = mode !== 'en' && filteredEs.length > page * PER_PAGE;
-  const moreEn = mode !== 'es' && filteredEn.length > page * PER_PAGE;
-  loadMoreBtn.style.display = (moreEs || moreEn) ? 'inline-block' : 'none';
+  const mas = visibles().some(l => datos[l] && filtradas[l].length > page * PER_PAGE);
+  loadMoreBtn.style.display = mas ? 'inline-block' : 'none';
 }
 
-/* ── MODE ─────────────────────────────────────────────── */
-function setMode(m) {
-  mode = m;
-  localStorage.setItem('ocult_mode', m);
-  colEs.style.display = m === 'en'   ? 'none'  : 'block';
-  colEn.style.display = m === 'es'   ? 'none'  : 'block';
-  document.querySelectorAll('.lang-tab').forEach(btn => {
-    const a = btn.dataset.mode === m;
-    btn.classList.toggle('active', a);
-    btn.setAttribute('aria-pressed', String(a));
-  });
-  loadMoreBtn.textContent = m === 'en' ? 'Summon more visions' : 'Cargar más visiones';
-  applyAndRender();
+function buildChips() {
+  chipsBar.querySelectorAll('.chip').forEach(c => c.remove());
+  const nombres = [...new Set(visibles().flatMap(l => datos[l]?.arts || []).map(a => a.source.name))]
+    .sort((a, b) => a.localeCompare(b, 'es'));
+  for (const s of [...activeFilters]) if (!nombres.includes(s)) activeFilters.delete(s);
+  chipsBar.append(...nombres.map(src => {
+    const btn = document.createElement('button');
+    const marca = () => {
+      btn.classList.toggle('active', activeFilters.has(src));
+      btn.setAttribute('aria-pressed', String(activeFilters.has(src)));
+    };
+    btn.className = 'chip';
+    btn.textContent = src;
+    marca();
+    btn.addEventListener('click', () => {
+      if (!activeFilters.delete(src)) activeFilters.add(src);
+      marca();
+      applyAndRender();
+    });
+    return btn;
+  }));
 }
 
-/* ── TRANSLATE ────────────────────────────────────────── */
-async function doTranslate(btn) {
-  if (btn.disabled) return;
-  const card    = btn.closest('.card');
-  const titleEl = card.querySelector('.card-title');
-  const descEl  = card.querySelector('.card-desc');
+/* ── Estado de las fuentes: los fallos se ven, no se esconden en la consola ── */
+function pintarEstado() {
+  const filas = visibles().flatMap(l => (datos[l]?.fuentes || []).map(r => ({ ...r, l })));
+  if (!filas.length) { estadoBox.hidden = true; return; }
+  const fallan = filas.filter(r => r.estado !== 'ok');
+  const texto = r => r.estado === 'ok' ? `${r.data.length} ${r.data.length === 1 ? 'noticia' : 'noticias'}`
+    : r.estado === 'guardada' ? `no responde (${r.error}); se muestran sus últimas noticias guardadas`
+    : `no responde (${r.error})`;
+  const abierto = estadoBox.open;
+  estadoBox.innerHTML = `<summary>${fallan.length ? '⚠' : '✓'} Fuentes activas: ${filas.length - fallan.length} de ${filas.length}</summary>
+    <ul>${filas.map(r => `<li class="${r.estado === 'ok' ? '' : 'falla'}"><strong>${esc(r.f.nombre)}</strong>${mode === 'both' ? ` (${r.l.toUpperCase()})` : ''}: ${esc(texto(r))}</li>`).join('')}</ul>`;
+  estadoBox.classList.toggle('con-fallos', fallan.length > 0);
+  estadoBox.open = abierto;
+  estadoBox.hidden = false;
+}
 
+/* ============================================================
+   TRADUCCIÓN (MyMemory, máx. 500 caracteres por petición)
+   ============================================================ */
+async function traducirTexto(t) {
+  const res = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(t)}&langpair=en|es`, { signal: AbortSignal.timeout(TIMEOUT) });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const out = data.responseData?.translatedText;
+  if (Number(data.responseStatus) !== 200 || !out || /MYMEMORY WARNING|QUERY LENGTH LIMIT/i.test(out)) throw new Error('sin traducción');
+  return aTexto(out);
+}
+
+async function traducir(btn, card, a) {
   btn.disabled = true;
   btn.innerHTML = '<i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Traduciendo…';
-
   try {
-    const combined = `${btn.dataset.title} ||| ${btn.dataset.desc}`;
-    const res = await fetch(
-      `https://api.mymemory.translated.net/get?q=${encodeURIComponent(combined)}&langpair=en|es`
-    );
-    if (!res.ok) throw new Error('Translation API error');
-    const data = await res.json();
-    const [tTitle, tDesc] = (data.responseData?.translatedText || '').split(' ||| ');
-
-    // preserve badge inside title
-    const badgeEl = titleEl.querySelector('.badge-verified, .badge-rss');
-    const badgeHtml = badgeEl ? badgeEl.outerHTML : '';
-    if (tTitle?.trim() && titleEl)
-      titleEl.innerHTML = E.html(tTitle.trim()) + badgeHtml;
-    if (tDesc?.trim() && descEl)
-      descEl.textContent = tDesc.trim();
-
+    const [t, d] = await Promise.all([traducirTexto(a.title), a.description ? traducirTexto(a.description) : '']);
+    card.querySelector('.card-title-text').textContent = t;
+    if (d) card.querySelector('.card-desc').textContent = d;
     btn.innerHTML = '<i class="fas fa-check" aria-hidden="true"></i> Traducido';
-    btn.setAttribute('aria-label', 'Traducción completada');
-  } catch {
+  } catch (e) {
+    console.warn('Traducción:', e.message);
     btn.innerHTML = '<i class="fas fa-exclamation-triangle" aria-hidden="true"></i> Error';
     setTimeout(() => {
       btn.disabled = false;
       btn.innerHTML = '<i class="fas fa-language" aria-hidden="true"></i> Traducir';
-      btn.setAttribute('aria-label', 'Traducir al español');
     }, 3000);
   }
 }
 
-/* ── INIT ─────────────────────────────────────────────── */
-async function init(forceRefresh = false) {
+/* ============================================================
+   CARGA — solo se pide el idioma que se está viendo (ahorra cuota)
+   ============================================================ */
+async function cargar(forzar = false) {
   if (isLoading) return;
+  const faltan = visibles().filter(l => forzar || !datos[l]);
+  if (!faltan.length) return;
   isLoading = true;
-  loadMoreBtn.style.display = 'none';
-  loadMoreBtn.disabled = true;
-
-  if (forceRefresh || !allEs.length) {
-    gridEs.innerHTML = `<div class="state-msg"><i class="fas fa-skull fa-pulse" aria-hidden="true"></i><span>Invocando noticias en español…</span></div>`;
-    gridEn.innerHTML = `<div class="state-msg"><i class="fas fa-skull fa-pulse" aria-hidden="true"></i><span>Summoning news in English…</span></div>`;
+  refreshBtn.classList.add('spinning');
+  for (const l of faltan) {
+    if (!datos[l]) grid[l].innerHTML = mensaje('fa-skull fa-pulse', l === 'es' ? 'Invocando noticias en español…' : 'Summoning news in English…');
   }
-
   try {
-    [allEs, allEn] = await Promise.all([
-      fetchAll('es', forceRefresh),
-      fetchAll('en', forceRefresh)
-    ]);
-    buildChips();
-    setMode(mode);
-  } catch (err) {
-    console.error(err);
-    const errEs = `<div class="state-msg error"><i class="fas fa-exclamation-triangle"></i><span>Error al cargar. <button onclick="init(true)" style="color:inherit;background:none;border:none;cursor:pointer;text-decoration:underline">Reintentar</button></span></div>`;
-    const errEn = `<div class="state-msg error"><i class="fas fa-exclamation-triangle"></i><span>Failed to load. <button onclick="init(true)" style="color:inherit;background:none;border:none;cursor:pointer;text-decoration:underline">Retry</button></span></div>`;
-    if (!allEs.length) gridEs.innerHTML = errEs;
-    if (!allEn.length) gridEn.innerHTML = errEn;
+    await Promise.all(faltan.map(async l => { datos[l] = await cargarIdioma(l, forzar); }));
   } finally {
     isLoading = false;
-    loadMoreBtn.disabled = false;
     refreshBtn.classList.remove('spinning');
   }
+  buildChips();
+  pintarEstado();
+  applyAndRender();
+  cargar();   // por si se cambió de idioma mientras cargaba
 }
 
-/* ── EVENTS ───────────────────────────────────────────── */
+function setMode(m) {
+  mode = m;
+  try { localStorage.setItem('ocult_mode', m); } catch { /* sin almacenamiento */ }
+  for (const l of IDIOMAS) col[l].style.display = visibles().includes(l) ? 'block' : 'none';
+  document.querySelectorAll('.lang-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.mode === m);
+    btn.setAttribute('aria-pressed', String(btn.dataset.mode === m));
+  });
+  loadMoreBtn.textContent = m === 'en' ? 'Summon more visions' : 'Cargar más visiones';
+  buildChips();
+  pintarEstado();
+  applyAndRender();
+  cargar();
+}
 
-document.querySelectorAll('.lang-tab').forEach(btn => {
-  btn.addEventListener('click', () => setMode(btn.dataset.mode));
-});
+/* ============================================================
+   EVENTOS
+   ============================================================ */
+document.querySelectorAll('.lang-tab').forEach(btn => btn.addEventListener('click', () => setMode(btn.dataset.mode)));
 
 loadMoreBtn.addEventListener('click', () => {
   page++;
-  if (mode !== 'en') renderPage(gridEs, filteredEs, 'es', page);
-  if (mode !== 'es') renderPage(gridEn, filteredEn, 'en', page);
+  for (const l of visibles()) if (datos[l]) {
+    const desde = (page - 1) * PER_PAGE;
+    if (filtradas[l].length > desde) renderPage(l, desde, page * PER_PAGE);
+  }
   refreshLoadMore();
 });
 
-gridEn.addEventListener('click', e => {
-  const btn = e.target.closest('.translate-btn');
-  if (btn) doTranslate(btn);
-});
-
 let searchTimer;
-searchInput.addEventListener('input', e => {
+searchInput.addEventListener('input', () => {
   clearTimeout(searchTimer);
-  searchTimer = setTimeout(() => {
-    searchQuery = e.target.value.trim();
-    applyAndRender();
-  }, 280);
+  searchTimer = setTimeout(() => { searchQuery = searchInput.value.trim(); applyAndRender(); }, 280);
 });
 
-refreshBtn.addEventListener('click', () => {
-  if (isLoading) return;
-  refreshBtn.classList.add('spinning');
-  init(true);
-});
+refreshBtn.addEventListener('click', () => cargar(true));
 
 document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'f' && document.activeElement !== searchInput) {
@@ -1261,19 +1268,9 @@ document.addEventListener('keydown', e => {
   }
 });
 
-/* ── BOOT ─────────────────────────────────────────────── */
-// Limpia caché si existe de versión anterior (podría contener mezcla de idiomas)
-try {
-  ['ocult_v2_es','ocult_v2_en','ocult_v1_es','ocult_v1_en'].forEach(k => {
-    const raw = localStorage.getItem(k);
-    if (raw) {
-      // Invalida si los datos ES contienen artículos sin campo lang garantizado
-      const obj = JSON.parse(raw);
-      if (!obj._langSafe) localStorage.removeItem(k);
-    }
-  });
-} catch(_) {}
-init();
+/* ── ARRANQUE: borra la caché de la versión anterior ── */
+try { ['ocult_v1_es', 'ocult_v1_en', 'ocult_v2_es', 'ocult_v2_en'].forEach(k => localStorage.removeItem(k)); } catch { /* sin almacenamiento */ }
+setMode(mode);
 </script>
 </body>
 </html>
