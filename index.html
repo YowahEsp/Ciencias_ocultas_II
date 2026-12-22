@@ -452,6 +452,23 @@ body::after {
   color: var(--text);
 }
 
+.card-title-text {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color .15s, text-shadow .15s;
+}
+.card-title-text:hover {
+  color: var(--gold2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.card-title-text:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 .badge-verified {
   display: inline-flex; align-items: center; gap: 2px;
   background: rgba(139,0,0,.25);
@@ -1090,7 +1107,7 @@ function makeCard(a, lang) {
         <time class="card-date" datetime="${new Date(a.publishedAt).toISOString()}">${fecha(a.publishedAt, lang)}</time>
         <span class="card-source" title="${esc(a.source.name)}">${esc(a.source.name)}</span>
       </div>
-      <h3 class="card-title"><span class="card-title-text">${esc(a.title)}</span>${a.sourceType === 'RSS'
+      <h3 class="card-title"><a class="card-title-text" href="${esc(a.url)}" target="_blank" rel="noopener noreferrer">${esc(a.title)}</a>${a.sourceType === 'RSS'
         ? '<span class="badge-rss" title="Medio especializado">✦ RSS</span>'
         : '<span class="badge-verified" title="Prensa general">✓ API</span>'}</h3>
       ${a.description ? `<p class="card-desc">${esc(a.description)}</p>` : ''}
