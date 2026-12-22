@@ -795,7 +795,7 @@ const FUENTES = {
    FUERTE: inequívocamente ocultista. DÉBIL: solo suma en compañía
    («los fantasmas del pasado», «el espíritu navideño»…).
    ============================================================ */
-const lista = s => s.trim().split(/\s*\|\s*/).map(p => new RegExp(`(?<![a-z0-9ñ])(?:${p})(?![a-z0-9ñ])`));
+const lista = s => s.trim().split(/\s+\|\s+/).map(p => new RegExp(`(?<![a-z0-9ñ])(?:${p})(?![a-z0-9ñ])`));
 
 const TEMA = {
   es: {
