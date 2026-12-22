@@ -753,7 +753,7 @@ const CACHE_PRE = 'ocult_v3_';
 
 /* ── FUENTES (verificadas el 22-12-2026) ──────────────────────
    min     puntuación temática mínima (ver puntuar)
-   secciones  categorías del propio medio que se aceptan sin puntuar
+   secciones  categorías del propio medio a las que les basta con 2 puntos
    dias    antigüedad máxima
    idioma  true = el medio mezcla idiomas: se comprueba artículo a artículo */
 const co = t => `https://codigooculto.com/?s=${encodeURIComponent(t)}&feed=rss2`;
@@ -762,9 +762,9 @@ const RINCON = ['https://www.rinconparanormaloficial.com/feeds/posts/default?alt
 const FUENTES = {
   es: [
     { id: 'misterio', nombre: 'Espacio Misterio', min: 3, dias: 240,
-      secciones: /creencias|enigmas|paranormal|ocultis|esoter/i,
+      secciones: /creencias|paranormal|ocultis|esoter/i,
       urls: ['https://www.espaciomisterio.com/uploads/feeds/feed_espacio-misterio_es.xml'] },
-    { id: 'codigo', nombre: 'Código Oculto', min: 3, dias: 240,
+    { id: 'codigo', nombre: 'Código Oculto', min: 4, dias: 240,
       urls: ['https://codigooculto.com/feed/', co('brujería'), co('magia'), co('esoterismo'), co('sobrenatural')] },
     { id: 'rincon', nombre: 'El Rincón Paranormal', min: 2, dias: 240, idioma: true, urls: RINCON },
     { id: 'gnews', nombre: 'GNews', api: 'gnews', dias: 45,
@@ -773,14 +773,11 @@ const FUENTES = {
       q: '(brujería OR ocultismo OR paranormal OR esoterismo OR exorcismo OR aquelarre OR parapsicología) NOT (Marvel OR anime OR videojuego OR PlayStation OR Xbox OR Netflix OR Movistar)' }
   ],
   en: [
-    { id: 'wildhunt', nombre: 'The Wild Hunt', min: 0, dias: 240,
+    { id: 'wildhunt', nombre: 'The Wild Hunt', min: 1, dias: 240,
       urls: ['https://wildhunt.org/feed', 'https://wildhunt.org/feed?paged=2'] },
     { id: 'occultworld', nombre: 'Occult World', min: 0, dias: 240, urls: ['https://occult-world.com/feed/'] },
-    { id: 'grail', nombre: 'The Daily Grail', min: 2, dias: 60, urls: ['https://www.dailygrail.com/feed/'] },
     { id: 'higgypop', nombre: 'Higgypop', min: 4, dias: 240, urls: ['https://higgypop.com/feed.xml'] },
     { id: 'pdr', nombre: 'The Public Domain Review', min: 4, dias: 240, urls: ['https://publicdomainreview.org/rss.xml'] },
-    { id: 'llewellyn', nombre: 'Llewellyn', min: 2, dias: 240, urls: ['https://www.llewellyn.com/blog/feed/'] },
-    { id: 'atlas', nombre: 'Atlas Obscura', min: 4, dias: 90, urls: ['https://www.atlasobscura.com/feeds/latest'] },
     { id: 'rincon', nombre: 'El Rincón Paranormal', min: 2, dias: 240, idioma: true, urls: RINCON },
     { id: 'gnews', nombre: 'GNews', api: 'gnews', dias: 45,
       q: 'witchcraft OR occult OR paranormal OR exorcism OR poltergeist OR occultism' },
@@ -829,7 +826,7 @@ const METAFORAS = /cazas? de brujas|witch[- ]hunts?(?!ing)|spirits? of christmas
 
 // Ficción, deporte, software y publicidad. Solo se aplica a la prensa generalista (API).
 const RUIDO = lista(`videojuegos? | video ?games? | gameplay | playstation | ps[45] | xbox | nintendo | steam | gta | marvel | dc comics
-  | comics? | x-orcists? | anime | manga | netflix | hbo | disney | hulu | prime video | movistar | paramount | box office | trailers? | teaser | taquilla
+  | comics? | x-orcists? | anime | manga | netflix | hbo | disney | hulu | prime video | movistar | paramount | films? | filmes? | peliculas? | largometraje | movies? | box office | trailers? | teaser | taquilla
   | season \\d+ | temporada \\d+ | episodes? | s\\d\\de\\d\\d | sequel | showrunner | masterchef | gran hermano | reality | harry potter | hogwarts
   | futbol | football | soccer | basketball | baloncesto | nba | nfl | mlb | laliga | champions | premier league | goles | gol | estadio
   | separatis[a-z]* | puigdemont | psoe | pypi | npm | github | v\\d+\\.\\d+[a-z0-9.-]* | torrent | nasdaq | snacks?
@@ -860,16 +857,16 @@ function esTematica(a, f, lang) {
     if (cuenta(RUIDO, plano(`${a.title} ${a.description}`))) return false;
     return fuertes > 0 && puntos >= 4;
   }
-  if (f.secciones && f.secciones.test(a.secciones || '')) return true;
+  if (f.secciones && f.secciones.test(a.secciones || '')) return puntos >= 2;
   return puntos >= f.min;
 }
 
 // Idioma aproximado por palabras funcionales (para medios que mezclan ES y EN)
 const FUNC_ES = /(?<![a-z])(?:el|la|los|las|de|del|que|un|una|por|con|en|para|su|se|es)(?![a-z])/g;
 const FUNC_EN = /(?<![a-z])(?:the|of|and|to|in|is|with|for|that|from|on|this|are|by|my)(?![a-z])/g;
-function idiomaDe(texto) {
-  const t = plano(texto);
-  return (t.match(FUNC_EN) || []).length > (t.match(FUNC_ES) || []).length ? 'en' : 'es';
+function idiomaDe(titulo, resumen) {
+  const dif = s => (plano(s).match(FUNC_EN) || []).length - (plano(s).match(FUNC_ES) || []).length;
+  return (dif(titulo) || dif(resumen)) > 0 ? 'en' : 'es';   // manda el titular; si no decide, el resumen
 }
 
 /* ============================================================
@@ -903,7 +900,7 @@ function articulo(o) {
     title: aTexto(o.titulo),
     url: urlSegura(o.url),
     publishedAt: Number.isNaN(fecha) ? 0 : Math.min(fecha, Date.now()),
-    description: recorta(aTexto(o.resumen).replace(/\s*(?:The post|La entrada) .{0,200}?(?:appeared first on|se publicó primero en|aparece primero en).*$/i, ''), 280),
+    description: recorta(aTexto(o.resumen).replace(/\s*(?:The post|La entrada) .{0,200}?(?:appeared first on|se publicó primero en|aparece primero en).*$/i, '').replace(/\s*(?:\[…\]|\[\.\.\.\]|Continue reading .*|Leer más.*)$/i, ''), 280),
     urlToImage: imagenSegura(o.imagen),
     source: { name: aTexto(o.medio) || 'Desconocido' },
     sourceType: o.tipo,
@@ -987,7 +984,7 @@ async function cargarFuente(f, lang, forzar) {
     const data = crudas.filter(a =>
       a.title && a.url && a.publishedAt &&
       Date.now() - a.publishedAt < f.dias * DAY &&
-      (!f.idioma || idiomaDe(`${a.title}. ${a.description}`) === lang) &&
+      (!f.idioma || idiomaDe(a.title, a.description) === lang) &&
       esTematica(a, f, lang));
     cache.set(k, data);
     return { f, estado: 'ok', data };
