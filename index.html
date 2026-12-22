@@ -996,20 +996,24 @@ async function cargarFuente(f, lang, forzar) {
   }
 }
 
-/* ── Duplicados: misma URL o titulares con ≥60 % de palabras comunes ── */
-const palabras = t => new Set(plano(t).replace(/[^a-z0-9ñ ]/g, ' ').split(' ').filter(w => w.length > 3));
+/* ── Duplicados: misma URL, mismo titular, o la misma historia en DOS MEDIOS distintos.
+   Se comparan raíces de 5 letras (Valenski = Valensky). Dentro de un mismo medio no se
+   aplica el parecido, para no perder secciones periódicas («Pagan Community Notes: week of…»). ── */
+const raices = t => new Set(plano(t).replace(/[^a-z0-9ñ ]/g, ' ').split(' ').filter(w => w.length > 3).map(w => w.slice(0, 5)));
 const claveURL = u => { const x = new URL(u); return (x.hostname.replace(/^www\./, '') + x.pathname).replace(/\/+$/, '').toLowerCase(); };
 function sinDuplicados(arts) {
   const urls = new Set(), vistos = [];
   return arts.filter(a => {
-    const u = claveURL(a.url), p = palabras(a.title);
+    const u = claveURL(a.url), t = plano(a.title), p = raices(a.title), medio = a.source.name;
     if (urls.has(u)) return false;
-    for (const q of vistos) {
-      const comunes = [...p].filter(w => q.has(w)).length;
-      const base = Math.min(p.size, q.size);
-      if ((base >= 3 && comunes / base >= .6) || (p.size === q.size && comunes === p.size && p.size > 0)) return false;
+    for (const v of vistos) {
+      if (v.t === t) return false;
+      if (v.medio === medio) continue;
+      const comunes = [...p].filter(w => v.p.has(w)).length;
+      const parecido = comunes / Math.min(p.size, v.p.size);
+      if ((comunes >= 3 && parecido >= .6) || (comunes >= 4 && parecido >= .5)) return false;
     }
-    urls.add(u); vistos.push(p);
+    urls.add(u); vistos.push({ t, p, medio });
     return true;
   });
 }
